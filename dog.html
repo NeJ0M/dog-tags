@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Найди меня 🐾</title>
+<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+<style>
+  :root{
+    --accent:#ff7a45;
+    --accent-dark:#e0602f;
+    --bg:#fdf6f0;
+    --text:#2b2b2b;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    display:flex;
+    justify-content:center;
+    padding:24px 16px;
+  }
+  .card{
+    width:100%;
+    max-width:420px;
+    background:#fff;
+    border-radius:20px;
+    box-shadow:0 8px 24px rgba(0,0,0,.08);
+    overflow:hidden;
+  }
+  .photo{
+    width:100%;
+    height:280px;
+    object-fit:cover;
+    display:block;
+    background:#eee;
+  }
+  .content{ padding:20px; }
+  h1{
+    font-size:22px;
+    margin:0 0 6px;
+  }
+  .features{
+    background:#fff4ec;
+    border-left:4px solid var(--accent);
+    padding:10px 12px;
+    border-radius:8px;
+    font-size:14px;
+    margin:0 0 16px;
+    white-space:pre-line;
+  }
+  .btn{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    width:100%;
+    padding:14px;
+    margin-bottom:10px;
+    border:none;
+    border-radius:12px;
+    font-size:16px;
+    font-weight:600;
+    text-decoration:none;
+    cursor:pointer;
+    transition:transform .1s ease;
+  }
+  .btn:active{ transform:scale(0.98); }
+  .call{ background:var(--accent); color:#fff; }
+  .call:hover{ background:var(--accent-dark); }
+  .tg{ background:#2AABEE; color:#fff; }
+  .wa{ background:#25D366; color:#fff; }
+  .geo{ background:#2b2b2b; color:#fff; }
+  #status{
+    text-align:center;
+    font-size:13px;
+    color:#666;
+    min-height:18px;
+    margin-top:4px;
+  }
+  .footer-note{
+    font-size:11px;
+    color:#999;
+    text-align:center;
+    margin-top:14px;
+    line-height:1.4;
+  }
+</style>
+</head>
+<body>
+<div id="app" class="card"><div class="content"><p>Загрузка…</p></div></div>
+
+<script>
+// ==== НАСТРОЙКИ (заполните своими данными EmailJS) ====
+const EMAILJS_PUBLIC_KEY  = "YOUR_PUBLIC_KEY";
+const EMAILJS_SERVICE_ID  = "YOUR_SERVICE_ID";
+const EMAILJS_TEMPLATE_ID = "YOUR_TEMPLATE_ID";
+// =======================================================
+
+emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
+
+(async function init(){
+  const params = new URLSearchParams(window.location.search);
+  const dogId = params.get('id');
+  const app = document.getElementById('app');
+
+  if(!dogId){
+    app.innerHTML = '<div class="content"><p>Не указан ID собаки.</p></div>';
+    return;
+  }
+
+  let dogs;
+  try{
+    const res = await fetch('dogs.json', {cache:'no-store'});
+    dogs = await res.json();
+  }catch(e){
+    app.innerHTML = '<div class="content"><p>Не удалось загрузить данные.</p></div>';
+    return;
+  }
+
+  const dog = dogs[dogId];
+  if(!dog){
+    app.innerHTML = '<div class="content"><p>Профиль не найден.</p></div>';
+    return;
+  }
+
+  render(dog);
+  logView(dog); // тихое уведомление по IP, без запроса разрешений
+})();
+
+function render(dog){
+  document.getElementById('app').innerHTML = `
+    <img class="photo" src="${dog.photo}" alt="${dog.name}">
+    <div class="content">
+      <h1>🐕 ${dog.name} потерялся</h1>
+      <p class="features">${dog.features}</p>
+
+      <a class="btn call" href="tel:${dog.phone}">☎️ Позвонить хозяину</a>
+      ${dog.telegram ? `<a class="btn tg" href="https://t.me/${dog.telegram}" target="_blank">✈️ Написать в Telegram</a>` : ''}
+      ${dog.whatsapp ? `<a class="btn wa" href="https://wa.me/${dog.whatsapp}" target="_blank">💬 Написать в WhatsApp</a>` : ''}
+
+      <button class="btn geo" id="sendLoc">📍 Отправить моё местоположение</button>
+      <p id="status"></p>
+
+      <p class="footer-note">Нажимая «Отправить местоположение», вы соглашаетесь передать координаты хозяину собаки, чтобы помочь её вернуть.</p>
+    </div>
+  `;
+  document.getElementById('sendLoc').addEventListener('click', () => sendPreciseLocation(dog));
+}
+
+async function logView(dog){
+  try{
+    const ip = await getIpInfo();
+    await sendEmail({
+      dog_name: dog.name,
+      event_type: 'Открытие страницы (точные координаты не переданы)',
+      time: new Date().toLocaleString('ru-RU'),
+      location_text: `${ip.city || '—'}, ${ip.country_name || '—'} (определено по IP)`,
+      maps_link: '—'
+    });
+  }catch(e){
+    console.warn('IP lookup / email failed', e);
+  }
+}
+
+function sendPreciseLocation(dog){
+  const status = document.getElementById('status');
+  if(!navigator.geolocation){
+    status.textContent = 'Геолокация не поддерживается этим браузером.';
+    return;
+  }
+  status.textContent = 'Определяем местоположение…';
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const { latitude, longitude } = pos.coords;
+      const mapsLink = `https://maps.google.com/?q=${latitude},${longitude}`;
+      try{
+        await sendEmail({
+          dog_name: dog.name,
+          event_type: 'Точное местоположение отправлено пользователем',
+          time: new Date().toLocaleString('ru-RU'),
+          location_text: `${latitude}, ${longitude}`,
+          maps_link: mapsLink
+        });
+        status.textContent = 'Спасибо! Хозяин получил уведомление с вашим местоположением 🐾';
+      }catch(e){
+        status.textContent = 'Не удалось отправить уведомление. Попробуйте позвонить хозяину напрямую.';
+      }
+    },
+    () => {
+      status.textContent = 'Доступ к геолокации не предоставлен. Хозяин уже получил уведомление о том, что страницу открыли.';
+    },
+    { enableHighAccuracy:true, timeout:10000 }
+  );
+}
+
+async function getIpInfo(){
+  const res = await fetch('https://ipapi.co/json/');
+  return res.json();
+}
+
+function sendEmail(params){
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params);
+}
+</script>
+</body>
+</html>
